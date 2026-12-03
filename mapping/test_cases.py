@@ -1,5 +1,5 @@
 import math
-from angled_mine_math import mine_position   # your function's file
+from mapping.angled_mine_math import mine_position
 
 TRUE = (4.1072, 1.2298)
 TOLERANCE = 0.06  

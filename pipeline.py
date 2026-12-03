@@ -7,7 +7,9 @@ from pathfinding.pathfinding import a_star, render
 from networking.networking_client import NetworkingClient
 from networking.networking_server import NetworkingServer
 from mapping.yolo_to_mines import detections_to_mines
-from mapping.fake_detector import fake_flight
+
+from mapping.angled_mine_math import mine_position
+from mapping.test_cases import CASES, TRUE
 
 # --- Network --------------------------------------------------------------
 # The primary drone listens; the secondary connects to it.
@@ -25,32 +27,31 @@ SAFETY_MARGIN = 0.3                 # meters: also block neighboring cells this 
 
 # --- Fake detector (stand-in for the real camera + YOLO) ------------------
 # True mine positions in meters (same layout as the old hardcoded MINES, at cell centers).
-FAKE_MINES = [(3.5, 0.5), (3.5, 1.5), (3.5, 2.5), (3.5, 3.5),
-              (6.5, 2.5), (6.5, 3.5), (6.5, 4.5), (6.5, 5.5)]
+MINES = [TRUE]
 # Secondary drone's flight: (cam_x, cam_y, heading) per frame. One pass along the
 # bottom edge looking up the field (heading 0 = +y), then back along the top edge
 # looking down it (heading 180), so every mine is in range on at least one pass.
-FAKE_PATH = ([(-1.0 + 0.5 * i, -1.5, 0.0) for i in range(25)] +
-             [(11.0 - 0.5 * i, 7.5, 180.0) for i in range(25)])
-FAKE_DELAY = 0.1                    # seconds between frames
+# FAKE_PATH = ([(-1.0 + 0.5 * i, -1.5, 0.0) for i in range(25)] +
+#             [(11.0 - 0.5 * i, 7.5, 180.0) for i in range(25)])
+DELAY = 0.1                    # seconds between frames
 
 
 # ===== Secondary drone ====================================================
 
 def run_detector(detection_queue):
-    """Finds mines and puts (x, y, conf) in meters on detection_queue, then None when finished.
+    """Send mine positions calculated from the 10 test cases."""
+    try:
+        for case in CASES:
+            position = mine_position(*case)
+            if position is None:
+                continue
 
-    Swap fake_flight for the real camera: for each frame, run YOLO and read
-    the drone's pose at that moment, e.g.
-        for frame, pose in camera_frames():
-            for x, y, conf in detections_to_mines(model(frame)[0], pose):
-                ...
-    """
-    for result, pose in fake_flight(FAKE_MINES, FAKE_PATH):
-        for x, y, conf in detections_to_mines(result, pose):
+            x, y = position
+            conf = 1.0  # Placeholder: test cases do not include confidence scores.
             detection_queue.put((x, y, conf))
-        time.sleep(FAKE_DELAY)
-    detection_queue.put(None)
+            time.sleep(DELAY)
+    finally:
+        detection_queue.put(None)
 
 
 def run_sender(detection_queue):
@@ -156,6 +157,6 @@ if __name__ == "__main__":
         plan(blocked)
         print("Found vs. true positions:")
         for m in final_mines:
-            tx, ty = min(FAKE_MINES, key=lambda t: math.hypot(t[0] - m["x"], t[1] - m["y"]))
+            tx, ty = min(MINES, key=lambda t: math.hypot(t[0] - m["x"], t[1] - m["y"]))
             err = math.hypot(tx - m["x"], ty - m["y"])
             print(f"  ({m['x']:.2f}, {m['y']:.2f})  true ({tx}, {ty})  off by {err:.2f} m  seen {m['count']}x")
